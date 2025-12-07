@@ -1,7 +1,8 @@
 import numpy as np
-
+import pandas as pd
 from sklearn.linear_model import LinearRegression
 from sklearn.model_selection import cross_val_score 
+from binascii import Error
 
 
 
@@ -255,6 +256,20 @@ def select(X, y,
         {'selected': array([...]), 'R2': 0.45, 'R2pen': 0.42}
 
     """
+    # Check that X is 2-dimensional and y is 1-dimensional
+    if (isinstance(X, (np.ndarray, pd.DataFrame)) and 
+        isinstance(y, (np.ndarray, pd.Series))):
+        
+        # X must have shape (n_samples, n_features)
+        if np.ndim(X) != 2:
+            raise Error("X must be a 2D array or DataFrame.")
+        
+        # y must have shape (n_samples,)
+        if np.ndim(y) != 1:
+            raise Error("y must be a 1D array or Series.")
+    else:
+        raise Error("Unsupported data types for X and y.")
+
     # initialize
     n_features = X.shape[1]
     np.random.seed(seed)
