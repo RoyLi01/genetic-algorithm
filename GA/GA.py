@@ -271,7 +271,7 @@ def select(X, y,
            mutation_rate = 0.01, 
            elitism=True, 
            ranked = True,
-           selection_method = "hybrid", # "hybrid", "proportional", or "tournament"
+           selection_method = "tournament", # "tournament", "hybrid", or "proportional"
            tournament_size = 2, # only used if selection_method="tournament"
            generation_gap = 1.0, 
            k = 10, # k-fold CV
@@ -305,9 +305,9 @@ def select(X, y,
             Whether to use ranked selection. Default is True.
         selection_method: str
             Selection method to use. Options: 
-            - "hybrid": Parent1 by fitness-proportionate, Parent2 randomly (default)
+            - "tournament": Both parents by k-way tournament selection (default)
+            - "hybrid": Parent1 by fitness-proportionate, Parent2 randomly
             - "proportional": Both parents by fitness-proportionate (roulette wheel)
-            - "tournament": Both parents by k-way tournament selection
         tournament_size: int
             Number of individuals competing in each tournament (only used if selection_method="tournament"). Default is 2.
         generation_gap: float
