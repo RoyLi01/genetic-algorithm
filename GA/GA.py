@@ -3,6 +3,7 @@ import pandas as pd
 from sklearn.linear_model import LinearRegression
 from sklearn.model_selection import cross_val_score 
 from binascii import Error
+from joblib import Parallel, delayed
 
 
 
@@ -41,7 +42,7 @@ def generate_init_population(pop_size, num_features, min_features = 2,max_featur
     return np.array(population)
 
 
-def cal_fitness(X, y, model, chromosome, k, penalty):
+def cal_fitness(X, y, model, chromosome, k, penalty, n_jobs=1):
 
     ''' 
     Calculate fitness of a chromosome.
@@ -60,6 +61,8 @@ def cal_fitness(X, y, model, chromosome, k, penalty):
             Number of folds for cross-validation.
         penalty: float
             Penalty term for number of selected features.
+        n_jobs: int
+            Number of parallel jobs.
     Returns
     -------
         fitness: List[float]
@@ -76,7 +79,7 @@ def cal_fitness(X, y, model, chromosome, k, penalty):
         X_subset = X[:, selected_features]
 
     try:
-        scores = cross_val_score(model, X_subset, y, cv=k, scoring='r2')
+        scores = cross_val_score(model, X_subset, y, cv=k, scoring='r2', n_jobs=n_jobs)
         mean_cv_r2 = np.mean(scores)
     except ValueError:
         return [-np.inf, -np.inf]
@@ -374,7 +377,14 @@ def select(X, y,
     # evolution loop (sequential)
     for gen in range(n_gen):
         # calculate fitness score for each population
-        fitness_scores = [cal_fitness(X, y, model, chromosome, k, penalty) for chromosome in population]
+        
+        # if n_jobs=1, do not use parallelization to avoid overhead, else use joblib.Parallel to parallelize fitness calculation among individuals
+        # we set n_jobs=1 in cal_fitness to avoid nested parallelism (e.g., in cross_val_score)
+        if n_jobs == 1:
+            fitness_scores = [cal_fitness(X, y, model, chromosome, k, penalty,n_jobs=1) for chromosome in population]
+        else:
+            fitness_scores = Parallel(n_jobs=n_jobs)(delayed(cal_fitness)(X, y, model, chromosome, k, penalty,n_jobs=1) for chromosome in population)
+        
         fitness_scores = np.array(fitness_scores) # p x 2 matrix 1st col: CV R2, 2nd col: penalized R2
         # use penalized R2 for selection
         fitness = fitness_scores[:,1]  
