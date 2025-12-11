@@ -142,6 +142,78 @@ def selection(population, fitness_scores):
     return parent1, parent2
 
 
+def selection_proportional(population, fitness_scores):
+    """
+    Select two parents from the population using independent
+    fitness-proportionate selection.
+    Parameters
+    ----------
+    population: np.ndarray
+        Current population of chromosomes.
+    fitness_scores: np.ndarray
+        Fitness scores corresponding to each chromosome.
+    Returns
+    -------
+    parent1: np.ndarray
+        First selected parent chromosome.
+    parent2: np.ndarray
+        Second selected parent chromosome. Selected independently of parent1.
+    """
+    fitness_prob = fitness_scores / np.sum(fitness_scores)
+
+    # pick first parent based on fitness scores
+    parent1_idx = np.random.choice(len(population), p=fitness_prob)
+    parent1 = population[parent1_idx]
+    # pick second parent independently based on fitness scores
+    parent2_idx = np.random.choice(len(population), p=fitness_prob)
+    parent2 = population[parent2_idx]
+    return parent1, parent2
+
+
+def tournament_selection(population, fitness, k=2):
+    """
+    Select two parents from the population using k-way tournament selection.
+
+    Parameters
+    ----------
+    population : np.ndarray
+        Current population of chromosomes.
+    fitness : np.ndarray
+        Fitness scores corresponding to each chromosome.
+    k : int
+        Tournament size. The number of individuals competing in each tournament.
+    Returns
+    -------
+    parent1 : np.ndarray
+        First selected parent chromosome.
+    parent2 : np.ndarray
+        Second selected parent chromosome.
+    """
+
+    pop_size = len(population)
+
+    def select_one_parent():
+        """
+        Run one k-way tournament to select a single parent.
+        
+        Procedure: Randomly sample k individuals from the population (without replacement), 
+        then pick the one with the highest fitness.
+        """
+        idx = np.random.choice(pop_size, size=k, replace=False)
+        winner_idx = idx[np.argmax(fitness[idx])]
+
+        return winner_idx
+
+    # Select two parents
+    p1_idx = select_one_parent()
+    p2_idx = select_one_parent()
+
+    parent1 = population[p1_idx]
+    parent2 = population[p2_idx]
+
+    return parent1, parent2
+
+
 def crossover(parent1, parent2):
 
     """
@@ -199,6 +271,9 @@ def select(X, y,
            mutation_rate = 0.01, 
            elitism=True, 
            ranked = True,
+           selection_method = "tournament", # "tournament", "hybrid", or "proportional"
+           tournament_size = 2, # only used if selection_method="tournament"
+           generation_gap = 1.0, 
            k = 10, # k-fold CV
            verbose = True, # print progress
            n_jobs =1, # placeholder for  parallel jobs
@@ -228,6 +303,16 @@ def select(X, y,
             Whether to use elitism (carry the best individual to the next generation). Default is True.
         ranked: bool
             Whether to use ranked selection. Default is True.
+        selection_method: str
+            Selection method to use. Options: 
+            - "tournament": Both parents by k-way tournament selection (default)
+            - "hybrid": Parent1 by fitness-proportionate, Parent2 randomly
+            - "proportional": Both parents by fitness-proportionate (roulette wheel)
+        tournament_size: int
+            Number of individuals competing in each tournament (only used if selection_method="tournament"). Default is 2.
+        generation_gap: float
+            Proportion of population to replace each generation (0.0 to 1.0).
+            1.0 = replace all (traditional GA), 0.5 = replace half and keep best half. Default is 1.0.
         k: int
             Number of folds for cross-validation. Default is 10.
         verbose: bool
@@ -319,9 +404,18 @@ def select(X, y,
             break
         # create new population
         new_population = []
+        
+        # Generation gap: keep best (1 - generation_gap) proportion of population
+        n_keep = int(pop_size * (1 - generation_gap))
+        if n_keep > 0:
+            # Sort by fitness (descending) and keep the best n_keep individuals
+            sorted_indices = np.argsort(fitness)[::-1]
+            for i in range(n_keep):
+                new_population.append(population[sorted_indices[i]].copy())
 
         # elitist strategy: keep the best individual (ensure it's defined)
-        if elitism:
+        # Only apply if generation_gap == 1.0 (otherwise already keeping best individuals)
+        if elitism and generation_gap == 1.0:
             if best_chromosome is not None:
                 # append a copy to avoid accidental in-place changes
                 new_population.append(best_chromosome.copy())
@@ -332,7 +426,12 @@ def select(X, y,
         # build new population until we reach pop_size
         while len(new_population) < pop_size:
             # selection (use current generation's population and fitness)
-            parent1, parent2 = selection(population, fitness)
+            if selection_method == "tournament":
+                parent1, parent2 = tournament_selection(population, fitness, tournament_size)
+            elif selection_method == "proportional":
+                parent1, parent2 = selection_proportional(population, fitness)
+            else:  # default: hybrid
+                parent1, parent2 = selection(population, fitness)
 
             # crossover and mutation
             child1, child2 = crossover(parent1, parent2)
