@@ -1,5 +1,5 @@
-from .setdata import X_diab, y_diab # I change to relative import for run tests manually
-from .. import GA # I change to relative import for run tests manually
+from setdata import X_diab, y_diab 
+import GA 
 import time
 
 ## Diabetes example

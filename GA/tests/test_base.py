@@ -1,7 +1,7 @@
 from binascii import Error # Add this import to catch the Error exception, new from template by Chris
-from .setdata import X_diab, y_diab # I change to relative import for run tests manually
+from .setdata import X_diab, y_diab  
 import pytest
-from .. import GA # I change to relative import for run tests manually
+import GA 
 import inspect
 
 def test_output():

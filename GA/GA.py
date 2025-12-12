@@ -3,6 +3,7 @@ import pandas as pd
 from sklearn.linear_model import LinearRegression
 from sklearn.model_selection import cross_val_score 
 from binascii import Error
+from joblib import Parallel, delayed
 
 
 
@@ -50,7 +51,7 @@ Note: Due to template restrictions with statsmodels, AIC/BIC are calculated manu
       using sklearn's LinearRegression and computing information criteria from RSS.
 """
 
-def cal_fitness(X, y, model, chromosome, k, penalty):
+def cal_fitness(X, y, model, chromosome, k, penalty, n_jobs=1):
 
     ''' 
     Calculate fitness of a chromosome.
@@ -69,6 +70,8 @@ def cal_fitness(X, y, model, chromosome, k, penalty):
             Number of folds for cross-validation.
         penalty: float
             Penalty term for number of selected features.
+        n_jobs: int
+            Number of parallel jobs.
     Returns
     -------
         fitness: List[float]
@@ -85,7 +88,7 @@ def cal_fitness(X, y, model, chromosome, k, penalty):
         X_subset = X[:, selected_features]
 
     try:
-        scores = cross_val_score(model, X_subset, y, cv=k, scoring='r2')
+        scores = cross_val_score(model, X_subset, y, cv=k, scoring='r2', n_jobs=n_jobs)
         mean_cv_r2 = np.mean(scores)
     except ValueError:
         return [-np.inf, -np.inf]
@@ -596,7 +599,7 @@ def select(X, y,
            generation_gap = 1.0, 
            k = 10, # k-fold CV
            verbose = True, # print progress
-           n_jobs =1, # placeholder for  parallel jobs
+           n_jobs =1, # number of parallel jobs
            seed = 42,
            patience = 30, # early stopping patience
            fitness_function = 'r2' # fitness criterion: 'r2', 'aic', or 'bic'
@@ -658,7 +661,7 @@ def select(X, y,
         verbose: bool
             Whether to print progress. Default is True.
         n_jobs: int
-            Number of parallel jobs (not implemented in this version). Default is 1.
+            Number of parallel jobs during fitness calculation across individuals in the same generation. Default is 1.
         seed: int
             Random seed for reproducibility. Default is 42.
         patience: int
@@ -737,18 +740,36 @@ def select(X, y,
     # evolution loop (sequential)
     for gen in range(n_gen):
         # calculate fitness score for each population based on selected fitness function
-        if fitness_function == 'r2':
-            fitness_scores = [cal_fitness(X, y, model, chromosome, k, penalty) for chromosome in population]
-            fitness_scores = np.array(fitness_scores) # p x 2 matrix 1st col: CV R2, 2nd col: penalized R2
-            # use penalized R2 for selection
-            fitness = fitness_scores[:,1]
-        elif fitness_function == 'aic':
-            fitness_scores = [cal_fitness_aic(X, y, model, chromosome) for chromosome in population]
-            fitness = np.array(fitness_scores)
-        elif fitness_function == 'bic':
-            fitness_scores = [cal_fitness_bic(X, y, model, chromosome) for chromosome in population]
-            fitness = np.array(fitness_scores)
-        
+        # choose evaluator by fitness_function (keep cal_fitness internal n_jobs=1 to avoid nested parallelism)
+        if fitness_function == "r2":
+            _eval = lambda chrom: cal_fitness(X, y, model, chrom, k, penalty, n_jobs=1)  # returns (cv_r2, penalized_r2)
+            _returns_two_cols = True
+        elif fitness_function == "aic":
+            _eval = lambda chrom: cal_fitness_aic(X, y, model, chrom)                    # returns scalar
+            _returns_two_cols = False
+        elif fitness_function == "bic":
+            _eval = lambda chrom: cal_fitness_bic(X, y, model, chrom)                    # returns scalar
+            _returns_two_cols = False
+        else:
+            raise ValueError(f"Unknown fitness_function: {fitness_function}")
+        # evaluate fitness for the whole population (parallel)
+        if n_jobs == 1:
+            fitness_scores = [_eval(chromosome) for chromosome in population]
+        else:
+            fitness_scores = Parallel(n_jobs=n_jobs)(
+                delayed(_eval)(chromosome) for chromosome in population
+            )
+
+        fitness_scores = np.asarray(fitness_scores)
+
+        # unify outputs
+        if _returns_two_cols:
+            # fitness_scores is p x 2: col0 = CV R2, col1 = penalized R2
+            fitness = fitness_scores[:, 1]
+        else:
+            # fitness_scores is p: scalar fitness
+            fitness = fitness_scores
+
         # rank fitness if specified
         if ranked:
             fitness = rank_fitness(fitness)
@@ -831,8 +852,8 @@ def select(X, y,
                 child1, child2 = crossover(parent1, parent2)
 
             # mutation
-            child1 = mutate(child1, mutation_rate)
-            child2 = mutate(child2, mutation_rate)
+            child1 = mutate(child1, mutation_rate, mutation_method)
+            child2 = mutate(child2, mutation_rate, mutation_method) 
 
 
             new_population.append(child1)
