@@ -40,6 +40,15 @@ def generate_init_population(pop_size, num_features, min_features = 2,max_featur
         
     return np.array(population)
 
+"""
+This module implements genetic algorithm-based feature selection with multiple fitness criteria:
+    - R²: Cross-validated R² with penalty term (default)
+    - AIC: Akaike Information Criterion 
+    - BIC: Bayesian Information Criterion
+
+Note: Due to template restrictions with statsmodels, AIC/BIC are calculated manually
+      using sklearn's LinearRegression and computing information criteria from RSS.
+"""
 
 def cal_fitness(X, y, model, chromosome, k, penalty):
 
@@ -83,6 +92,142 @@ def cal_fitness(X, y, model, chromosome, k, penalty):
     mean_cv_r2_pen = mean_cv_r2 - penalty * len(selected_features)/len(chromosome)
     
     return [mean_cv_r2, mean_cv_r2_pen]
+
+
+def cal_fitness_aic(X, y, model, chromosome):
+    '''
+    Calculate fitness using AIC (Akaike Information Criterion).
+    
+    For linear regression: AIC = n*ln(RSS/n) + 2*k
+    where n = number of samples, k = number of parameters (features + 1 for intercept),
+    RSS = residual sum of squares.
+    
+    Since GA maximizes fitness, we return -AIC (higher is better).
+    
+    Parameters
+    ----------
+        X: np.ndarray or pd.DataFrame
+            Feature matrix.
+        y: np.ndarray or pd.Series
+            Target vector.
+        model: sklearn-like model
+            Model to evaluate fitness (typically LinearRegression).
+        chromosome: np.ndarray
+            Binary array indicating selected features.
+    
+    Returns
+    -------
+        fitness: float
+            Negative AIC (higher values indicate better fit).
+    
+    Notes
+    -----
+        AIC already includes a penalty for model complexity (2*k term),
+        so no additional penalty parameter is needed.
+        Due to template restrictions with statsmodels, this implementation
+        uses sklearn and manually calculates AIC.
+    '''
+    
+    selected_features = np.where(chromosome == 1)[0]
+    
+    # If no features selected, return very poor fitness
+    if len(selected_features) <= 0:
+        return -np.inf
+    
+    # Extract selected features
+    if hasattr(X, 'iloc'):
+        X_subset = X.iloc[:, selected_features]
+    else:
+        X_subset = X[:, selected_features]
+    
+    # Fit model and calculate RSS
+    try:
+        model.fit(X_subset, y)
+        y_pred = model.predict(X_subset)
+        residuals = y - y_pred
+        rss = np.sum(residuals ** 2)
+        
+        n = len(y)  # number of observations
+        k = len(selected_features) + 1  # number of parameters (features + intercept)
+        
+        # Calculate AIC: n*ln(RSS/n) + 2*k
+        # Adding small epsilon to avoid log(0)
+        aic = n * np.log((rss + 1e-10) / n) + 2 * k
+        
+        # Return negative AIC since GA maximizes fitness
+        return -aic
+        
+    except (ValueError, np.linalg.LinAlgError):
+        # Return very poor fitness if model fitting fails
+        return -np.inf
+
+
+def cal_fitness_bic(X, y, model, chromosome):
+    '''
+    Calculate fitness using BIC (Bayesian Information Criterion).
+    
+    For linear regression: BIC = n*ln(RSS/n) + k*ln(n)
+    where n = number of samples, k = number of parameters (features + 1 for intercept),
+    RSS = residual sum of squares.
+    
+    Since GA maximizes fitness, we return -BIC (higher is better).
+    
+    Parameters
+    ----------
+        X: np.ndarray or pd.DataFrame
+            Feature matrix.
+        y: np.ndarray or pd.Series
+            Target vector.
+        model: sklearn-like model
+            Model to evaluate fitness (typically LinearRegression).
+        chromosome: np.ndarray
+            Binary array indicating selected features.
+    
+    Returns
+    -------
+        fitness: float
+            Negative BIC (higher values indicate better fit).
+    
+    Notes
+    -----
+        BIC penalizes model complexity more heavily than AIC (k*ln(n) vs 2*k),
+        leading to more parsimonious models especially with large sample sizes.
+        Due to template restrictions with statsmodels, this implementation
+        uses sklearn and manually calculates BIC.
+    '''
+    
+    selected_features = np.where(chromosome == 1)[0]
+    
+    # If no features selected, return very poor fitness
+    if len(selected_features) <= 0:
+        return -np.inf
+    
+    # Extract selected features
+    if hasattr(X, 'iloc'):
+        X_subset = X.iloc[:, selected_features]
+    else:
+        X_subset = X[:, selected_features]
+    
+    # Fit model and calculate RSS
+    try:
+        model.fit(X_subset, y)
+        y_pred = model.predict(X_subset)
+        residuals = y - y_pred
+        rss = np.sum(residuals ** 2)
+        
+        n = len(y)  # number of observations
+        k = len(selected_features) + 1  # number of parameters (features + intercept)
+        
+        # Calculate BIC: n*ln(RSS/n) + k*ln(n)
+        # Adding small epsilon to avoid log(0)
+        bic = n * np.log((rss + 1e-10) / n) + k * np.log(n)
+        
+        # Return negative BIC since GA maximizes fitness
+        return -bic
+        
+    except (ValueError, np.linalg.LinAlgError):
+        # Return very poor fitness if model fitting fails
+        return -np.inf
 
 
 def rank_fitness(fitness_values):
@@ -453,7 +598,8 @@ def select(X, y,
            verbose = True, # print progress
            n_jobs =1, # placeholder for  parallel jobs
            seed = 42,
-           patience = 30 # early stopping patience
+           patience = 30, # early stopping patience
+           fitness_function = 'r2' # fitness criterion: 'r2', 'aic', or 'bic'
            ):
     """
 
@@ -468,6 +614,7 @@ def select(X, y,
             Model to evaluate fitness. Default is LinearRegression.
         penalty: float
             Penalty term for number of selected features. Default is 0.02.
+            Only used when fitness_function='r2'.
         pop_size: int
             Number of individuals in the population. Default is 2 * number of features.
         n_gen: int
@@ -507,6 +654,7 @@ def select(X, y,
             1.0 = replace all (traditional GA), 0.5 = replace half and keep best half. Default is 1.0.
         k: int
             Number of folds for cross-validation. Default is 10.
+            Only used when fitness_function='r2'.
         verbose: bool
             Whether to print progress. Default is True.
         n_jobs: int
@@ -515,22 +663,39 @@ def select(X, y,
             Random seed for reproducibility. Default is 42.
         patience: int
             Number of generations with no improvement to wait before early stopping. Default is 30.
+        fitness_function: str
+            Fitness criterion to use. Options: 'r2', 'aic', 'bic'. Default is 'r2'.
+            - 'r2': Cross-validated R² with penalty term
+            - 'aic': Akaike Information Criterion (lower is better, returned as negative)
+            - 'bic': Bayesian Information Criterion (lower is better, returned as negative)
     Returns
     -------
         result: dict
             Dictionary containing:
                 'selected': indices of selected features (0-based),
-                'R2': best cross-validated R2,
-                'R2pen': best penalized R2.
+                'fitness': best fitness value (interpretation depends on fitness_function),
+                Additional keys depend on fitness_function:
+                    - For 'r2': 'R2' and 'R2pen'
+                    - For 'aic': 'AIC' 
+                    - For 'bic': 'BIC'
 
     Example
     -------
         >>> from sklearn.datasets import load_diabetes
         >>> X_diab, y_diab = load_diabetes(return_X_y=True, as_frame=True)
         >>> from GA import GA
+        >>> # Using R² (default)
         >>> results = GA.select(X_diab, y_diab, mutation_method='swap', mutation_rate=0.05)
         >>> print(results)
         {'selected': array([...]), 'R2': 0.45, 'R2pen': 0.42}
+        >>> # Using AIC
+        >>> results_aic = GA.select(X_diab, y_diab, fitness_function='aic')
+        >>> print(results_aic)
+        {'selected': array([...]), 'AIC': -234.5}
+        >>> # Using BIC
+        >>> results_bic = GA.select(X_diab, y_diab, fitness_function='bic')
+        >>> print(results_bic)
+        {'selected': array([...]), 'BIC': -245.3}
 
     """
     # Check that X is 2-dimensional and y is 1-dimensional
@@ -546,6 +711,11 @@ def select(X, y,
             raise Error("y must be a 1D array or Series.")
     else:
         raise Error("Unsupported data types for X and y.")
+    
+    # Validate fitness_function parameter
+    valid_fitness_functions = ['r2', 'aic', 'bic']
+    if fitness_function not in valid_fitness_functions:
+        raise ValueError(f"fitness_function must be one of {valid_fitness_functions}, got '{fitness_function}'")
 
     # initialize
     n_features = X.shape[1]
@@ -556,8 +726,9 @@ def select(X, y,
 
     population = generate_init_population(pop_size=pop_size,num_features=n_features)
     best_chromosome = None 
-    best_r2_pen = -np.inf 
-    best_r2 = -np.inf
+    best_fitness_value = -np.inf 
+    best_r2 = -np.inf  # only used for R² fitness
+    best_r2_pen = -np.inf  # only used for R² fitness
 
 
     early_stop_count = 0
@@ -565,30 +736,53 @@ def select(X, y,
 
     # evolution loop (sequential)
     for gen in range(n_gen):
-        # calculate fitness score for each population
-        fitness_scores = [cal_fitness(X, y, model, chromosome, k, penalty) for chromosome in population]
-        fitness_scores = np.array(fitness_scores) # p x 2 matrix 1st col: CV R2, 2nd col: penalized R2
-        # use penalized R2 for selection
-        fitness = fitness_scores[:,1]  
+        # calculate fitness score for each population based on selected fitness function
+        if fitness_function == 'r2':
+            fitness_scores = [cal_fitness(X, y, model, chromosome, k, penalty) for chromosome in population]
+            fitness_scores = np.array(fitness_scores) # p x 2 matrix 1st col: CV R2, 2nd col: penalized R2
+            # use penalized R2 for selection
+            fitness = fitness_scores[:,1]
+        elif fitness_function == 'aic':
+            fitness_scores = [cal_fitness_aic(X, y, model, chromosome) for chromosome in population]
+            fitness = np.array(fitness_scores)
+        elif fitness_function == 'bic':
+            fitness_scores = [cal_fitness_bic(X, y, model, chromosome) for chromosome in population]
+            fitness = np.array(fitness_scores)
+        
         # rank fitness if specified
         if ranked:
             fitness = rank_fitness(fitness)
 
         # current best individual 
-        current_best_idx = np.argmax(fitness) # order by penalized Rsquared
-        current_best_fitness = fitness_scores[current_best_idx]
+        current_best_idx = np.argmax(fitness)
+        
+        # Get actual fitness value (not ranked) for comparison
+        if fitness_function == 'r2':
+            current_best_fitness_value = fitness_scores[current_best_idx][1]  # penalized R²
+            current_best_r2 = fitness_scores[current_best_idx][0]  # CV R²
+        else:
+            current_best_fitness_value = fitness_scores[current_best_idx]
 
-        if current_best_fitness[1] > best_r2_pen:
-            best_r2_pen = current_best_fitness[1]
-            best_r2 = current_best_fitness[0]
+        # Update best chromosome if current is better
+        if current_best_fitness_value > best_fitness_value:
+            best_fitness_value = current_best_fitness_value
+            if fitness_function == 'r2':
+                best_r2 = current_best_r2
+                best_r2_pen = current_best_fitness_value
             best_chromosome = population[current_best_idx]
             early_stop_count = 0  # reset early stopping counter
         else:
             early_stop_count += 1
 
         if verbose and (gen % 10 == 0 or gen == n_gen - 1):
-            # print progress
-            print(f"Gen {gen}: Best Fitness (CV R2) = {best_r2:.4f}, Best Fitness (Penalized): {best_r2_pen:.4f}")
+            # print progress based on fitness function
+            if fitness_function == 'r2':
+                print(f"Gen {gen}: Best Fitness (CV R2) = {best_r2:.4f}, Best Fitness (Penalized): {best_r2_pen:.4f}")
+            elif fitness_function == 'aic':
+                print(f"Gen {gen}: Best Fitness (AIC) = {-best_fitness_value:.4f}")
+            elif fitness_function == 'bic':
+                print(f"Gen {gen}: Best Fitness (BIC) = {-best_fitness_value:.4f}")
+        
         # check early stopping
         if early_stop_count >= patience:
             if verbose:
@@ -648,6 +842,26 @@ def select(X, y,
         # replace the population for the next generation
         population = np.array(new_population)
 
-    # we return the best individual found troughout the generations instead of the last one, many implementations on the Internet return the last one
-    selected_feature_ind = np.where(best_chromosome == 1)[0] 
-    return {"selected": selected_feature_ind, "R2": best_r2, "R2pen": best_r2_pen}
+    # we return the best individual found throughout the generations instead of the last one, many implementations on the Internet return the last one
+    selected_feature_ind = np.where(best_chromosome == 1)[0]
+    
+    # Prepare return dictionary based on fitness function
+    if fitness_function == 'r2':
+        return {
+            "selected": selected_feature_ind, 
+            "R2": best_r2, 
+            "R2pen": best_r2_pen,
+            "fitness": best_r2_pen
+        }
+    elif fitness_function == 'aic':
+        return {
+            "selected": selected_feature_ind,
+            "AIC": -best_fitness_value,  # return actual AIC (positive)
+            "fitness": best_fitness_value  # negative AIC used internally
+        }
+    elif fitness_function == 'bic':
+        return {
+            "selected": selected_feature_ind,
+            "BIC": -best_fitness_value,  # return actual BIC (positive)
+            "fitness": best_fitness_value  # negative BIC used internally
+        }
