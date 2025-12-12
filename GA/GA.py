@@ -235,11 +235,108 @@ def crossover(parent1, parent2):
         crossover_point = np.random.randint(1, len(parent1) - 1)
     else:
         crossover_point = 1 # Default for very short chromosomes
-
+        
     child1 = np.concatenate((parent1[:crossover_point], parent2[crossover_point:]))
     child2 = np.concatenate((parent2[:crossover_point], parent1[crossover_point:]))
 
     return child1, child2
+
+
+def two_point_crossover(parent1, parent2):
+    """
+    Perform two-point crossover between two parents to produce two children.
+    Parameters
+    ----------
+    parent1: np.ndarray
+        First parent chromosome.
+    parent2: np.ndarray
+        Second parent chromosome.
+    Returns
+    -------
+    child1: np.ndarray
+        First child chromosome.
+    child2: np.ndarray
+        Second child chromosome.
+    """
+    n = len(parent1)
+    if n > 3:
+        points = sorted(np.random.choice(range(1, n), size=2, replace=False))
+        point1, point2 = points[0], points[1]
+    else:
+        point1, point2 = 1, max(2, n - 1) # Default for very short chromosomes
+    
+    child1 = np.concatenate((parent1[:point1], parent2[point1:point2], parent1[point2:]))
+    child2 = np.concatenate((parent2[:point1], parent1[point1:point2], parent2[point2:]))
+
+    return child1, child2
+
+
+def uniform_crossover(parent1, parent2, p=0.5):
+    """
+    Perform uniform crossover between two parents to produce two children.
+    Each gene position is independently filled with an allele randomly selected
+    from the corresponding position in either parent.
+    Parameters
+    ----------
+    parent1: np.ndarray
+        First parent chromosome.
+    parent2: np.ndarray
+        Second parent chromosome.
+    p: float
+        Probability of inheriting from parent1 at each position. Default is 0.5.
+    Returns
+    -------
+    child1: np.ndarray
+        First child chromosome.
+    child2: np.ndarray
+        Second child chromosome.
+    """
+    n = len(parent1)
+    # generate random mask
+    mask = np.random.rand(n) < p
+    
+    child1 = np.where(mask, parent1, parent2)
+    child2 = np.where(mask, parent2, parent1)
+    
+    return child1, child2
+
+
+def correlated_crossover(parent1, parent2, switch_prob=0.2):
+    """
+    Perform correlated crossover between two parents to produce two children. 
+    The switch_prob controls how often the source parent changes.
+    Parameters
+    ----------
+    parent1: np.ndarray
+        First parent chromosome.
+    parent2: np.ndarray
+        Second parent chromosome.
+    switch_prob: float
+        Probability of switching to the other parent at each position. Default is 0.2.
+    Returns
+    -------
+    child1: np.ndarray
+        First child chromosome.
+    child2: np.ndarray
+        Second child chromosome.
+    """
+    n = len(parent1)
+    source = np.zeros(n, dtype=int)
+    
+    # First position: random parent
+    source[0] = np.random.randint(2)
+    
+    for i in range(1, n):
+        if np.random.rand() < switch_prob:
+            source[i] = 1 - source[i-1]  # Switch
+        else:
+            source[i] = source[i-1]       # Stay
+    
+    child1 = np.where(source == 0, parent1, parent2)
+    child2 = np.where(source == 0, parent2, parent1)
+    
+    return child1, child2
+
 
 def mutate(chromosome, mutation_rate):
     """
@@ -272,7 +369,10 @@ def select(X, y,
            elitism=True, 
            ranked = True,
            selection_method = "tournament", # "tournament", "hybrid", or "proportional"
-           tournament_size = 2, # only used if selection_method="tournament"
+           tournament_size = 2, # tournament size (only for tournament selection)
+           crossover_method = "two_point", # "single", "two_point", "uniform", or "correlated"
+           uniform_rate = 0.5, # probability of inheriting from parent1 (only for uniform)
+           switch_prob = 0.1, # probability of switching parent (only for correlated)
            generation_gap = 1.0, 
            k = 10, # k-fold CV
            verbose = True, # print progress
@@ -307,9 +407,19 @@ def select(X, y,
             Selection method to use. Options: 
             - "tournament": Both parents by k-way tournament selection (default)
             - "hybrid": Parent1 by fitness-proportionate, Parent2 randomly
-            - "proportional": Both parents by fitness-proportionate (roulette wheel)
+            - "proportional": Both parents by fitness-proportionate
         tournament_size: int
             Number of individuals competing in each tournament (only used if selection_method="tournament"). Default is 2.
+        crossover_method: str
+            Crossover method to use. Options: 
+            - "single": single-point crossover
+            - "two_point": two-point crossover (default)
+            - "uniform": uniform crossover 
+            - "correlated": correlated crossover 
+        uniform_rate: float
+            Probability of inheriting from parent1 at each position (only used if crossover_method="uniform"). Default is 0.5.
+        switch_prob: float
+            Probability of switching to other parent at each position (only used if crossover_method="correlated"). Default is 0.2.
         generation_gap: float
             Proportion of population to replace each generation (0.0 to 1.0).
             1.0 = replace all (traditional GA), 0.5 = replace half and keep best half. Default is 1.0.
@@ -425,16 +535,25 @@ def select(X, y,
 
         # build new population until we reach pop_size
         while len(new_population) < pop_size:
-            # selection (use current generation's population and fitness)
+            # selection 
             if selection_method == "tournament":
                 parent1, parent2 = tournament_selection(population, fitness, tournament_size)
             elif selection_method == "proportional":
                 parent1, parent2 = selection_proportional(population, fitness)
-            else:  # default: hybrid
+            else:  # hybrid
                 parent1, parent2 = selection(population, fitness)
 
-            # crossover and mutation
-            child1, child2 = crossover(parent1, parent2)
+            # crossover
+            if crossover_method == "two_point":
+                child1, child2 = two_point_crossover(parent1, parent2)
+            elif crossover_method == "uniform":
+                child1, child2 = uniform_crossover(parent1, parent2, uniform_rate)
+            elif crossover_method == "correlated":
+                child1, child2 = correlated_crossover(parent1, parent2, switch_prob)
+            else:  # default: single-point
+                child1, child2 = crossover(parent1, parent2)
+
+            # mutation
             child1 = mutate(child1, mutation_rate)
             child2 = mutate(child2, mutation_rate)
 
