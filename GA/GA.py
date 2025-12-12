@@ -41,6 +41,15 @@ def generate_init_population(pop_size, num_features, min_features = 2,max_featur
         
     return np.array(population)
 
+"""
+This module implements genetic algorithm-based feature selection with multiple fitness criteria:
+    - R²: Cross-validated R² with penalty term (default)
+    - AIC: Akaike Information Criterion 
+    - BIC: Bayesian Information Criterion
+
+Note: Due to template restrictions with statsmodels, AIC/BIC are calculated manually
+      using sklearn's LinearRegression and computing information criteria from RSS.
+"""
 
 def cal_fitness(X, y, model, chromosome, k, penalty, n_jobs=1):
 
@@ -86,6 +95,142 @@ def cal_fitness(X, y, model, chromosome, k, penalty, n_jobs=1):
     mean_cv_r2_pen = mean_cv_r2 - penalty * len(selected_features)/len(chromosome)
     
     return [mean_cv_r2, mean_cv_r2_pen]
+
+
+def cal_fitness_aic(X, y, model, chromosome):
+    '''
+    Calculate fitness using AIC (Akaike Information Criterion).
+    
+    For linear regression: AIC = n*ln(RSS/n) + 2*k
+    where n = number of samples, k = number of parameters (features + 1 for intercept),
+    RSS = residual sum of squares.
+    
+    Since GA maximizes fitness, we return -AIC (higher is better).
+    
+    Parameters
+    ----------
+        X: np.ndarray or pd.DataFrame
+            Feature matrix.
+        y: np.ndarray or pd.Series
+            Target vector.
+        model: sklearn-like model
+            Model to evaluate fitness (typically LinearRegression).
+        chromosome: np.ndarray
+            Binary array indicating selected features.
+    
+    Returns
+    -------
+        fitness: float
+            Negative AIC (higher values indicate better fit).
+    
+    Notes
+    -----
+        AIC already includes a penalty for model complexity (2*k term),
+        so no additional penalty parameter is needed.
+        Due to template restrictions with statsmodels, this implementation
+        uses sklearn and manually calculates AIC.
+    '''
+    
+    selected_features = np.where(chromosome == 1)[0]
+    
+    # If no features selected, return very poor fitness
+    if len(selected_features) <= 0:
+        return -np.inf
+    
+    # Extract selected features
+    if hasattr(X, 'iloc'):
+        X_subset = X.iloc[:, selected_features]
+    else:
+        X_subset = X[:, selected_features]
+    
+    # Fit model and calculate RSS
+    try:
+        model.fit(X_subset, y)
+        y_pred = model.predict(X_subset)
+        residuals = y - y_pred
+        rss = np.sum(residuals ** 2)
+        
+        n = len(y)  # number of observations
+        k = len(selected_features) + 1  # number of parameters (features + intercept)
+        
+        # Calculate AIC: n*ln(RSS/n) + 2*k
+        # Adding small epsilon to avoid log(0)
+        aic = n * np.log((rss + 1e-10) / n) + 2 * k
+        
+        # Return negative AIC since GA maximizes fitness
+        return -aic
+        
+    except (ValueError, np.linalg.LinAlgError):
+        # Return very poor fitness if model fitting fails
+        return -np.inf
+
+
+def cal_fitness_bic(X, y, model, chromosome):
+    '''
+    Calculate fitness using BIC (Bayesian Information Criterion).
+    
+    For linear regression: BIC = n*ln(RSS/n) + k*ln(n)
+    where n = number of samples, k = number of parameters (features + 1 for intercept),
+    RSS = residual sum of squares.
+    
+    Since GA maximizes fitness, we return -BIC (higher is better).
+    
+    Parameters
+    ----------
+        X: np.ndarray or pd.DataFrame
+            Feature matrix.
+        y: np.ndarray or pd.Series
+            Target vector.
+        model: sklearn-like model
+            Model to evaluate fitness (typically LinearRegression).
+        chromosome: np.ndarray
+            Binary array indicating selected features.
+    
+    Returns
+    -------
+        fitness: float
+            Negative BIC (higher values indicate better fit).
+    
+    Notes
+    -----
+        BIC penalizes model complexity more heavily than AIC (k*ln(n) vs 2*k),
+        leading to more parsimonious models especially with large sample sizes.
+        Due to template restrictions with statsmodels, this implementation
+        uses sklearn and manually calculates BIC.
+    '''
+    
+    selected_features = np.where(chromosome == 1)[0]
+    
+    # If no features selected, return very poor fitness
+    if len(selected_features) <= 0:
+        return -np.inf
+    
+    # Extract selected features
+    if hasattr(X, 'iloc'):
+        X_subset = X.iloc[:, selected_features]
+    else:
+        X_subset = X[:, selected_features]
+    
+    # Fit model and calculate RSS
+    try:
+        model.fit(X_subset, y)
+        y_pred = model.predict(X_subset)
+        residuals = y - y_pred
+        rss = np.sum(residuals ** 2)
+        
+        n = len(y)  # number of observations
+        k = len(selected_features) + 1  # number of parameters (features + intercept)
+        
+        # Calculate BIC: n*ln(RSS/n) + k*ln(n)
+        # Adding small epsilon to avoid log(0)
+        bic = n * np.log((rss + 1e-10) / n) + k * np.log(n)
+        
+        # Return negative BIC since GA maximizes fitness
+        return -bic
+        
+    except (ValueError, np.linalg.LinAlgError):
+        # Return very poor fitness if model fitting fails
+        return -np.inf
 
 
 def rank_fitness(fitness_values):
@@ -238,15 +383,114 @@ def crossover(parent1, parent2):
         crossover_point = np.random.randint(1, len(parent1) - 1)
     else:
         crossover_point = 1 # Default for very short chromosomes
-
+        
     child1 = np.concatenate((parent1[:crossover_point], parent2[crossover_point:]))
     child2 = np.concatenate((parent2[:crossover_point], parent1[crossover_point:]))
 
     return child1, child2
 
-def mutate(chromosome, mutation_rate):
+def two_point_crossover(parent1, parent2):
     """
-    Perform mutation on a chromosome by flipping bits with a given mutation rate.
+    Perform two-point crossover between two parents to produce two children.
+    Parameters
+    ----------
+    parent1: np.ndarray
+        First parent chromosome.
+    parent2: np.ndarray
+        Second parent chromosome.
+    Returns
+    -------
+    child1: np.ndarray
+        First child chromosome.
+    child2: np.ndarray
+        Second child chromosome.
+    """
+    n = len(parent1)
+    if n > 3:
+        points = sorted(np.random.choice(range(1, n), size=2, replace=False))
+        point1, point2 = points[0], points[1]
+    else:
+        point1, point2 = 1, max(2, n - 1) # Default for very short chromosomes
+    
+    child1 = np.concatenate((parent1[:point1], parent2[point1:point2], parent1[point2:]))
+    child2 = np.concatenate((parent2[:point1], parent1[point1:point2], parent2[point2:]))
+
+    return child1, child2
+
+
+def uniform_crossover(parent1, parent2, p=0.5):
+    """
+    Perform uniform crossover between two parents to produce two children.
+    Each gene position is independently filled with an allele randomly selected
+    from the corresponding position in either parent.
+    Parameters
+    ----------
+    parent1: np.ndarray
+        First parent chromosome.
+    parent2: np.ndarray
+        Second parent chromosome.
+    p: float
+        Probability of inheriting from parent1 at each position. Default is 0.5.
+    Returns
+    -------
+    child1: np.ndarray
+        First child chromosome.
+    child2: np.ndarray
+        Second child chromosome.
+    """
+    n = len(parent1)
+    # generate random mask
+    mask = np.random.rand(n) < p
+    
+    child1 = np.where(mask, parent1, parent2)
+    child2 = np.where(mask, parent2, parent1)
+    
+    return child1, child2
+
+
+def correlated_crossover(parent1, parent2, switch_prob=0.2):
+    """
+    Perform correlated crossover between two parents to produce two children. 
+    The switch_prob controls how often the source parent changes.
+    Parameters
+    ----------
+    parent1: np.ndarray
+        First parent chromosome.
+    parent2: np.ndarray
+        Second parent chromosome.
+    switch_prob: float
+        Probability of switching to the other parent at each position. Default is 0.2.
+    Returns
+    -------
+    child1: np.ndarray
+        First child chromosome.
+    child2: np.ndarray
+        Second child chromosome.
+    """
+    n = len(parent1)
+    source = np.zeros(n, dtype=int)
+    
+    # First position: random parent
+    source[0] = np.random.randint(2)
+    
+    for i in range(1, n):
+        if np.random.rand() < switch_prob:
+            source[i] = 1 - source[i-1]  # Switch
+        else:
+            source[i] = source[i-1]       # Stay
+    
+    child1 = np.where(source == 0, parent1, parent2)
+    child2 = np.where(source == 0, parent2, parent1)
+    
+    return child1, child2
+
+
+def mutate_flip(chromosome, mutation_rate):
+    """
+    Perform bit-flip mutation on a chromosome.
+    
+    Each bit is flipped with probability mutation_rate.
+    
     Parameters
     ----------
     chromosome: np.ndarray
@@ -257,7 +501,6 @@ def mutate(chromosome, mutation_rate):
     -------
     mutated_chromosome: np.ndarray
         Mutated chromosome.
-
     """
     for i in range(len(chromosome)):
         # use uniform random samples in [0,1) so the mutation probability behaves as expected
@@ -266,22 +509,100 @@ def mutate(chromosome, mutation_rate):
     return chromosome
 
 
+def mutate_swap(chromosome, mutation_rate):
+    """
+    Perform swap mutation on a chromosome.
+    
+    Randomly swaps a 1 with a 0, maintaining the number of selected features.
+    The mutation_rate controls how many swaps occur (expected number of swaps = mutation_rate * len(chromosome)).
+    
+    Parameters
+    ----------
+    chromosome: np.ndarray
+        Chromosome to mutate.
+    mutation_rate: float
+        Controls the number of swaps. Higher rate = more swaps.
+    Returns
+    -------
+    mutated_chromosome: np.ndarray
+        Mutated chromosome.
+    """
+    # Find indices of 0s and 1s
+    ones_indices = np.where(chromosome == 1)[0]
+    zeros_indices = np.where(chromosome == 0)[0]
+    
+    # If all bits are the same, cannot swap
+    if len(ones_indices) == 0 or len(zeros_indices) == 0:
+        return chromosome
+    
+    # Expected number of swaps based on mutation_rate
+    # Use mutation_rate * length to get expected number of swaps
+    n_swaps = np.random.binomial(len(chromosome), mutation_rate)
+    
+    # Perform swaps
+    for _ in range(n_swaps):
+        if len(ones_indices) > 0 and len(zeros_indices) > 0:
+            # Randomly select one 1 and one 0 to swap
+            one_idx = np.random.choice(ones_indices)
+            zero_idx = np.random.choice(zeros_indices)
+            
+            # Perform swap
+            chromosome[one_idx] = 0
+            chromosome[zero_idx] = 1
+            
+            # Update indices for next iteration
+            ones_indices = np.where(chromosome == 1)[0]
+            zeros_indices = np.where(chromosome == 0)[0]
+    
+    return chromosome
+
+
+def mutate(chromosome, mutation_rate, method='flip'):
+    """
+    Perform mutation on a chromosome using the specified method.
+    
+    Parameters
+    ----------
+    chromosome: np.ndarray
+        Chromosome to mutate.
+    mutation_rate: float
+        Probability of mutation (interpretation depends on method).
+    method: str
+        Mutation method to use. Options: 'flip', 'swap'. Default is 'flip'.
+    Returns
+    -------
+    mutated_chromosome: np.ndarray
+        Mutated chromosome.
+    """
+    if method == 'flip':
+        return mutate_flip(chromosome, mutation_rate)
+    elif method == 'swap':
+        return mutate_swap(chromosome, mutation_rate)
+    else:
+        raise ValueError(f"Unknown mutation method: {method}. Choose from 'flip' or 'swap'.")
+
+
 def select(X, y, 
            model = LinearRegression(), # by default use linear regression
            penalty=0.02, 
            pop_size = None, 
            n_gen= 100, # number of generations
            mutation_rate = 0.01, 
+           mutation_method = 'flip', # mutation method: 'flip' or 'swap'
            elitism=True, 
            ranked = True,
            selection_method = "tournament", # "tournament", "hybrid", or "proportional"
-           tournament_size = 2, # only used if selection_method="tournament"
+           tournament_size = 2, # tournament size (only for tournament selection)
+           crossover_method = "two_point", # "single", "two_point", "uniform", or "correlated"
+           uniform_rate = 0.5, # probability of inheriting from parent1 (only for uniform)
+           switch_prob = 0.1, # probability of switching parent (only for correlated)
            generation_gap = 1.0, 
            k = 10, # k-fold CV
            verbose = True, # print progress
-           n_jobs =1, # placeholder for  parallel jobs
+           n_jobs =1, # number of parallel jobs
            seed = 42,
-           patience = 30 # early stopping patience
+           patience = 30, # early stopping patience
+           fitness_function = 'r2' # fitness criterion: 'r2', 'aic', or 'bic'
            ):
     """
 
@@ -296,12 +617,20 @@ def select(X, y,
             Model to evaluate fitness. Default is LinearRegression.
         penalty: float
             Penalty term for number of selected features. Default is 0.02.
+            Only used when fitness_function='r2'.
         pop_size: int
             Number of individuals in the population. Default is 2 * number of features.
         n_gen: int
             Number of generations to run the genetic algorithm. Default is 100.
         mutation_rate: float
             Probability of mutating each bit in a chromosome. Default is 0.01.
+            For 'flip': probability each bit flips.
+            For 'swap': controls expected number of swaps (n_swaps ~ mutation_rate * n_features).
+        mutation_method: str
+            Method for mutation. Options:
+                - 'flip': Standard bit-flip mutation (default)
+                - 'swap': Swap mutation (maintains number of selected features)
+            Default is 'flip'.
         elitism: bool
             Whether to use elitism (carry the best individual to the next generation). Default is True.
         ranked: bool
@@ -310,38 +639,66 @@ def select(X, y,
             Selection method to use. Options: 
             - "tournament": Both parents by k-way tournament selection (default)
             - "hybrid": Parent1 by fitness-proportionate, Parent2 randomly
-            - "proportional": Both parents by fitness-proportionate (roulette wheel)
+            - "proportional": Both parents by fitness-proportionate
         tournament_size: int
             Number of individuals competing in each tournament (only used if selection_method="tournament"). Default is 2.
+        crossover_method: str
+            Crossover method to use. Options: 
+            - "single": single-point crossover
+            - "two_point": two-point crossover (default)
+            - "uniform": uniform crossover 
+            - "correlated": correlated crossover 
+        uniform_rate: float
+            Probability of inheriting from parent1 at each position (only used if crossover_method="uniform"). Default is 0.5.
+        switch_prob: float
+            Probability of switching to other parent at each position (only used if crossover_method="correlated"). Default is 0.2.
         generation_gap: float
             Proportion of population to replace each generation (0.0 to 1.0).
             1.0 = replace all (traditional GA), 0.5 = replace half and keep best half. Default is 1.0.
         k: int
             Number of folds for cross-validation. Default is 10.
+            Only used when fitness_function='r2'.
         verbose: bool
             Whether to print progress. Default is True.
         n_jobs: int
-            Number of parallel jobs (not implemented in this version). Default is 1.
+            Number of parallel jobs during fitness calculation across individuals in the same generation. Default is 1.
         seed: int
             Random seed for reproducibility. Default is 42.
         patience: int
             Number of generations with no improvement to wait before early stopping. Default is 30.
+        fitness_function: str
+            Fitness criterion to use. Options: 'r2', 'aic', 'bic'. Default is 'r2'.
+            - 'r2': Cross-validated R² with penalty term
+            - 'aic': Akaike Information Criterion (lower is better, returned as negative)
+            - 'bic': Bayesian Information Criterion (lower is better, returned as negative)
     Returns
     -------
         result: dict
             Dictionary containing:
                 'selected': indices of selected features (0-based),
-                'R2': best cross-validated R2,
-                'R2pen': best penalized R2.
+                'fitness': best fitness value (interpretation depends on fitness_function),
+                Additional keys depend on fitness_function:
+                    - For 'r2': 'R2' and 'R2pen'
+                    - For 'aic': 'AIC' 
+                    - For 'bic': 'BIC'
 
     Example
     -------
         >>> from sklearn.datasets import load_diabetes
         >>> X_diab, y_diab = load_diabetes(return_X_y=True, as_frame=True)
         >>> from GA import GA
-        >>> results = GA.select(X_diab, y_diab)
+        >>> # Using R² (default)
+        >>> results = GA.select(X_diab, y_diab, mutation_method='swap', mutation_rate=0.05)
         >>> print(results)
         {'selected': array([...]), 'R2': 0.45, 'R2pen': 0.42}
+        >>> # Using AIC
+        >>> results_aic = GA.select(X_diab, y_diab, fitness_function='aic')
+        >>> print(results_aic)
+        {'selected': array([...]), 'AIC': -234.5}
+        >>> # Using BIC
+        >>> results_bic = GA.select(X_diab, y_diab, fitness_function='bic')
+        >>> print(results_bic)
+        {'selected': array([...]), 'BIC': -245.3}
 
     """
     # Check that X is 2-dimensional and y is 1-dimensional
@@ -357,6 +714,11 @@ def select(X, y,
             raise Error("y must be a 1D array or Series.")
     else:
         raise Error("Unsupported data types for X and y.")
+    
+    # Validate fitness_function parameter
+    valid_fitness_functions = ['r2', 'aic', 'bic']
+    if fitness_function not in valid_fitness_functions:
+        raise ValueError(f"fitness_function must be one of {valid_fitness_functions}, got '{fitness_function}'")
 
     # initialize
     n_features = X.shape[1]
@@ -367,8 +729,9 @@ def select(X, y,
 
     population = generate_init_population(pop_size=pop_size,num_features=n_features)
     best_chromosome = None 
-    best_r2_pen = -np.inf 
-    best_r2 = -np.inf
+    best_fitness_value = -np.inf 
+    best_r2 = -np.inf  # only used for R² fitness
+    best_r2_pen = -np.inf  # only used for R² fitness
 
 
     early_stop_count = 0
@@ -376,37 +739,71 @@ def select(X, y,
 
     # evolution loop (sequential)
     for gen in range(n_gen):
-        # calculate fitness score for each population
-        
-        # if n_jobs=1, do not use parallelization to avoid overhead, else use joblib.Parallel to parallelize fitness calculation among individuals
-        # we set n_jobs=1 in cal_fitness to avoid nested parallelism (e.g., in cross_val_score)
-        if n_jobs == 1:
-            fitness_scores = [cal_fitness(X, y, model, chromosome, k, penalty,n_jobs=1) for chromosome in population]
+        # calculate fitness score for each population based on selected fitness function
+        # choose evaluator by fitness_function (keep cal_fitness internal n_jobs=1 to avoid nested parallelism)
+        if fitness_function == "r2":
+            _eval = lambda chrom: cal_fitness(X, y, model, chrom, k, penalty, n_jobs=1)  # returns (cv_r2, penalized_r2)
+            _returns_two_cols = True
+        elif fitness_function == "aic":
+            _eval = lambda chrom: cal_fitness_aic(X, y, model, chrom)                    # returns scalar
+            _returns_two_cols = False
+        elif fitness_function == "bic":
+            _eval = lambda chrom: cal_fitness_bic(X, y, model, chrom)                    # returns scalar
+            _returns_two_cols = False
         else:
-            fitness_scores = Parallel(n_jobs=n_jobs)(delayed(cal_fitness)(X, y, model, chromosome, k, penalty,n_jobs=1) for chromosome in population)
-        
-        fitness_scores = np.array(fitness_scores) # p x 2 matrix 1st col: CV R2, 2nd col: penalized R2
-        # use penalized R2 for selection
-        fitness = fitness_scores[:,1]  
+            raise ValueError(f"Unknown fitness_function: {fitness_function}")
+        # evaluate fitness for the whole population (parallel)
+        if n_jobs == 1:
+            fitness_scores = [_eval(chromosome) for chromosome in population]
+        else:
+            fitness_scores = Parallel(n_jobs=n_jobs)(
+                delayed(_eval)(chromosome) for chromosome in population
+            )
+
+        fitness_scores = np.asarray(fitness_scores)
+
+        # unify outputs
+        if _returns_two_cols:
+            # fitness_scores is p x 2: col0 = CV R2, col1 = penalized R2
+            fitness = fitness_scores[:, 1]
+        else:
+            # fitness_scores is p: scalar fitness
+            fitness = fitness_scores
+
         # rank fitness if specified
         if ranked:
             fitness = rank_fitness(fitness)
 
         # current best individual 
-        current_best_idx = np.argmax(fitness) # order by penalized Rsquared
-        current_best_fitness = fitness_scores[current_best_idx]
+        current_best_idx = np.argmax(fitness)
+        
+        # Get actual fitness value (not ranked) for comparison
+        if fitness_function == 'r2':
+            current_best_fitness_value = fitness_scores[current_best_idx][1]  # penalized R²
+            current_best_r2 = fitness_scores[current_best_idx][0]  # CV R²
+        else:
+            current_best_fitness_value = fitness_scores[current_best_idx]
 
-        if current_best_fitness[1] > best_r2_pen:
-            best_r2_pen = current_best_fitness[1]
-            best_r2 = current_best_fitness[0]
+        # Update best chromosome if current is better
+        if current_best_fitness_value > best_fitness_value:
+            best_fitness_value = current_best_fitness_value
+            if fitness_function == 'r2':
+                best_r2 = current_best_r2
+                best_r2_pen = current_best_fitness_value
             best_chromosome = population[current_best_idx]
             early_stop_count = 0  # reset early stopping counter
         else:
             early_stop_count += 1
 
         if verbose and (gen % 10 == 0 or gen == n_gen - 1):
-            # print progress
-            print(f"Gen {gen}: Best Fitness (CV R2) = {best_r2:.4f}, Best Fitness (Penalized): {best_r2_pen:.4f}")
+            # print progress based on fitness function
+            if fitness_function == 'r2':
+                print(f"Gen {gen}: Best Fitness (CV R2) = {best_r2:.4f}, Best Fitness (Penalized): {best_r2_pen:.4f}")
+            elif fitness_function == 'aic':
+                print(f"Gen {gen}: Best Fitness (AIC) = {-best_fitness_value:.4f}")
+            elif fitness_function == 'bic':
+                print(f"Gen {gen}: Best Fitness (BIC) = {-best_fitness_value:.4f}")
+        
         # check early stopping
         if early_stop_count >= patience:
             if verbose:
@@ -435,18 +832,29 @@ def select(X, y,
 
         # build new population until we reach pop_size
         while len(new_population) < pop_size:
-            # selection (use current generation's population and fitness)
+
+            # selection 
             if selection_method == "tournament":
                 parent1, parent2 = tournament_selection(population, fitness, tournament_size)
             elif selection_method == "proportional":
                 parent1, parent2 = selection_proportional(population, fitness)
-            else:  # default: hybrid
+            else:  # hybrid
                 parent1, parent2 = selection(population, fitness)
 
-            # crossover and mutation
-            child1, child2 = crossover(parent1, parent2)
-            child1 = mutate(child1, mutation_rate)
-            child2 = mutate(child2, mutation_rate)
+            # crossover
+            if crossover_method == "two_point":
+                child1, child2 = two_point_crossover(parent1, parent2)
+            elif crossover_method == "uniform":
+                child1, child2 = uniform_crossover(parent1, parent2, uniform_rate)
+            elif crossover_method == "correlated":
+                child1, child2 = correlated_crossover(parent1, parent2, switch_prob)
+            else:  # default: single-point
+                child1, child2 = crossover(parent1, parent2)
+
+            # mutation
+            child1 = mutate(child1, mutation_rate, mutation_method)
+            child2 = mutate(child2, mutation_rate, mutation_method) 
+
 
             new_population.append(child1)
             if len(new_population) < pop_size:
@@ -455,6 +863,26 @@ def select(X, y,
         # replace the population for the next generation
         population = np.array(new_population)
 
-    # we return the best individual found troughout the generations instead of the last one, many implementations on the Internet return the last one
-    selected_feature_ind = np.where(best_chromosome == 1)[0] 
-    return {"selected": selected_feature_ind, "R2": best_r2, "R2pen": best_r2_pen}
+    # we return the best individual found throughout the generations instead of the last one, many implementations on the Internet return the last one
+    selected_feature_ind = np.where(best_chromosome == 1)[0]
+    
+    # Prepare return dictionary based on fitness function
+    if fitness_function == 'r2':
+        return {
+            "selected": selected_feature_ind, 
+            "R2": best_r2, 
+            "R2pen": best_r2_pen,
+            "fitness": best_r2_pen
+        }
+    elif fitness_function == 'aic':
+        return {
+            "selected": selected_feature_ind,
+            "AIC": -best_fitness_value,  # return actual AIC (positive)
+            "fitness": best_fitness_value  # negative AIC used internally
+        }
+    elif fitness_function == 'bic':
+        return {
+            "selected": selected_feature_ind,
+            "BIC": -best_fitness_value,  # return actual BIC (positive)
+            "fitness": best_fitness_value  # negative BIC used internally
+        }
