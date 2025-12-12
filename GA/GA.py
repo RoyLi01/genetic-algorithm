@@ -287,6 +287,78 @@ def selection(population, fitness_scores):
     return parent1, parent2
 
 
+def selection_proportional(population, fitness_scores):
+    """
+    Select two parents from the population using independent
+    fitness-proportionate selection.
+    Parameters
+    ----------
+    population: np.ndarray
+        Current population of chromosomes.
+    fitness_scores: np.ndarray
+        Fitness scores corresponding to each chromosome.
+    Returns
+    -------
+    parent1: np.ndarray
+        First selected parent chromosome.
+    parent2: np.ndarray
+        Second selected parent chromosome. Selected independently of parent1.
+    """
+    fitness_prob = fitness_scores / np.sum(fitness_scores)
+
+    # pick first parent based on fitness scores
+    parent1_idx = np.random.choice(len(population), p=fitness_prob)
+    parent1 = population[parent1_idx]
+    # pick second parent independently based on fitness scores
+    parent2_idx = np.random.choice(len(population), p=fitness_prob)
+    parent2 = population[parent2_idx]
+    return parent1, parent2
+
+
+def tournament_selection(population, fitness, k=2):
+    """
+    Select two parents from the population using k-way tournament selection.
+
+    Parameters
+    ----------
+    population : np.ndarray
+        Current population of chromosomes.
+    fitness : np.ndarray
+        Fitness scores corresponding to each chromosome.
+    k : int
+        Tournament size. The number of individuals competing in each tournament.
+    Returns
+    -------
+    parent1 : np.ndarray
+        First selected parent chromosome.
+    parent2 : np.ndarray
+        Second selected parent chromosome.
+    """
+
+    pop_size = len(population)
+
+    def select_one_parent():
+        """
+        Run one k-way tournament to select a single parent.
+        
+        Procedure: Randomly sample k individuals from the population (without replacement), 
+        then pick the one with the highest fitness.
+        """
+        idx = np.random.choice(pop_size, size=k, replace=False)
+        winner_idx = idx[np.argmax(fitness[idx])]
+
+        return winner_idx
+
+    # Select two parents
+    p1_idx = select_one_parent()
+    p2_idx = select_one_parent()
+
+    parent1 = population[p1_idx]
+    parent2 = population[p2_idx]
+
+    return parent1, parent2
+
+
 def crossover(parent1, parent2):
 
     """
@@ -308,15 +380,114 @@ def crossover(parent1, parent2):
         crossover_point = np.random.randint(1, len(parent1) - 1)
     else:
         crossover_point = 1 # Default for very short chromosomes
-
+        
     child1 = np.concatenate((parent1[:crossover_point], parent2[crossover_point:]))
     child2 = np.concatenate((parent2[:crossover_point], parent1[crossover_point:]))
 
     return child1, child2
 
-def mutate(chromosome, mutation_rate):
+def two_point_crossover(parent1, parent2):
     """
-    Perform mutation on a chromosome by flipping bits with a given mutation rate.
+    Perform two-point crossover between two parents to produce two children.
+    Parameters
+    ----------
+    parent1: np.ndarray
+        First parent chromosome.
+    parent2: np.ndarray
+        Second parent chromosome.
+    Returns
+    -------
+    child1: np.ndarray
+        First child chromosome.
+    child2: np.ndarray
+        Second child chromosome.
+    """
+    n = len(parent1)
+    if n > 3:
+        points = sorted(np.random.choice(range(1, n), size=2, replace=False))
+        point1, point2 = points[0], points[1]
+    else:
+        point1, point2 = 1, max(2, n - 1) # Default for very short chromosomes
+    
+    child1 = np.concatenate((parent1[:point1], parent2[point1:point2], parent1[point2:]))
+    child2 = np.concatenate((parent2[:point1], parent1[point1:point2], parent2[point2:]))
+
+    return child1, child2
+
+
+def uniform_crossover(parent1, parent2, p=0.5):
+    """
+    Perform uniform crossover between two parents to produce two children.
+    Each gene position is independently filled with an allele randomly selected
+    from the corresponding position in either parent.
+    Parameters
+    ----------
+    parent1: np.ndarray
+        First parent chromosome.
+    parent2: np.ndarray
+        Second parent chromosome.
+    p: float
+        Probability of inheriting from parent1 at each position. Default is 0.5.
+    Returns
+    -------
+    child1: np.ndarray
+        First child chromosome.
+    child2: np.ndarray
+        Second child chromosome.
+    """
+    n = len(parent1)
+    # generate random mask
+    mask = np.random.rand(n) < p
+    
+    child1 = np.where(mask, parent1, parent2)
+    child2 = np.where(mask, parent2, parent1)
+    
+    return child1, child2
+
+
+def correlated_crossover(parent1, parent2, switch_prob=0.2):
+    """
+    Perform correlated crossover between two parents to produce two children. 
+    The switch_prob controls how often the source parent changes.
+    Parameters
+    ----------
+    parent1: np.ndarray
+        First parent chromosome.
+    parent2: np.ndarray
+        Second parent chromosome.
+    switch_prob: float
+        Probability of switching to the other parent at each position. Default is 0.2.
+    Returns
+    -------
+    child1: np.ndarray
+        First child chromosome.
+    child2: np.ndarray
+        Second child chromosome.
+    """
+    n = len(parent1)
+    source = np.zeros(n, dtype=int)
+    
+    # First position: random parent
+    source[0] = np.random.randint(2)
+    
+    for i in range(1, n):
+        if np.random.rand() < switch_prob:
+            source[i] = 1 - source[i-1]  # Switch
+        else:
+            source[i] = source[i-1]       # Stay
+    
+    child1 = np.where(source == 0, parent1, parent2)
+    child2 = np.where(source == 0, parent2, parent1)
+    
+    return child1, child2
+
+
+def mutate_flip(chromosome, mutation_rate):
+    """
+    Perform bit-flip mutation on a chromosome.
+    
+    Each bit is flipped with probability mutation_rate.
+    
     Parameters
     ----------
     chromosome: np.ndarray
@@ -327,7 +498,6 @@ def mutate(chromosome, mutation_rate):
     -------
     mutated_chromosome: np.ndarray
         Mutated chromosome.
-
     """
     for i in range(len(chromosome)):
         # use uniform random samples in [0,1) so the mutation probability behaves as expected
@@ -336,14 +506,94 @@ def mutate(chromosome, mutation_rate):
     return chromosome
 
 
+def mutate_swap(chromosome, mutation_rate):
+    """
+    Perform swap mutation on a chromosome.
+    
+    Randomly swaps a 1 with a 0, maintaining the number of selected features.
+    The mutation_rate controls how many swaps occur (expected number of swaps = mutation_rate * len(chromosome)).
+    
+    Parameters
+    ----------
+    chromosome: np.ndarray
+        Chromosome to mutate.
+    mutation_rate: float
+        Controls the number of swaps. Higher rate = more swaps.
+    Returns
+    -------
+    mutated_chromosome: np.ndarray
+        Mutated chromosome.
+    """
+    # Find indices of 0s and 1s
+    ones_indices = np.where(chromosome == 1)[0]
+    zeros_indices = np.where(chromosome == 0)[0]
+    
+    # If all bits are the same, cannot swap
+    if len(ones_indices) == 0 or len(zeros_indices) == 0:
+        return chromosome
+    
+    # Expected number of swaps based on mutation_rate
+    # Use mutation_rate * length to get expected number of swaps
+    n_swaps = np.random.binomial(len(chromosome), mutation_rate)
+    
+    # Perform swaps
+    for _ in range(n_swaps):
+        if len(ones_indices) > 0 and len(zeros_indices) > 0:
+            # Randomly select one 1 and one 0 to swap
+            one_idx = np.random.choice(ones_indices)
+            zero_idx = np.random.choice(zeros_indices)
+            
+            # Perform swap
+            chromosome[one_idx] = 0
+            chromosome[zero_idx] = 1
+            
+            # Update indices for next iteration
+            ones_indices = np.where(chromosome == 1)[0]
+            zeros_indices = np.where(chromosome == 0)[0]
+    
+    return chromosome
+
+
+def mutate(chromosome, mutation_rate, method='flip'):
+    """
+    Perform mutation on a chromosome using the specified method.
+    
+    Parameters
+    ----------
+    chromosome: np.ndarray
+        Chromosome to mutate.
+    mutation_rate: float
+        Probability of mutation (interpretation depends on method).
+    method: str
+        Mutation method to use. Options: 'flip', 'swap'. Default is 'flip'.
+    Returns
+    -------
+    mutated_chromosome: np.ndarray
+        Mutated chromosome.
+    """
+    if method == 'flip':
+        return mutate_flip(chromosome, mutation_rate)
+    elif method == 'swap':
+        return mutate_swap(chromosome, mutation_rate)
+    else:
+        raise ValueError(f"Unknown mutation method: {method}. Choose from 'flip' or 'swap'.")
+
+
 def select(X, y, 
            model = LinearRegression(), # by default use linear regression
            penalty=0.02, 
            pop_size = None, 
            n_gen= 100, # number of generations
            mutation_rate = 0.01, 
+           mutation_method = 'flip', # mutation method: 'flip' or 'swap'
            elitism=True, 
            ranked = True,
+           selection_method = "tournament", # "tournament", "hybrid", or "proportional"
+           tournament_size = 2, # tournament size (only for tournament selection)
+           crossover_method = "two_point", # "single", "two_point", "uniform", or "correlated"
+           uniform_rate = 0.5, # probability of inheriting from parent1 (only for uniform)
+           switch_prob = 0.1, # probability of switching parent (only for correlated)
+           generation_gap = 1.0, 
            k = 10, # k-fold CV
            verbose = True, # print progress
            n_jobs =1, # placeholder for  parallel jobs
@@ -371,10 +621,37 @@ def select(X, y,
             Number of generations to run the genetic algorithm. Default is 100.
         mutation_rate: float
             Probability of mutating each bit in a chromosome. Default is 0.01.
+            For 'flip': probability each bit flips.
+            For 'swap': controls expected number of swaps (n_swaps ~ mutation_rate * n_features).
+        mutation_method: str
+            Method for mutation. Options:
+                - 'flip': Standard bit-flip mutation (default)
+                - 'swap': Swap mutation (maintains number of selected features)
+            Default is 'flip'.
         elitism: bool
             Whether to use elitism (carry the best individual to the next generation). Default is True.
         ranked: bool
             Whether to use ranked selection. Default is True.
+        selection_method: str
+            Selection method to use. Options: 
+            - "tournament": Both parents by k-way tournament selection (default)
+            - "hybrid": Parent1 by fitness-proportionate, Parent2 randomly
+            - "proportional": Both parents by fitness-proportionate
+        tournament_size: int
+            Number of individuals competing in each tournament (only used if selection_method="tournament"). Default is 2.
+        crossover_method: str
+            Crossover method to use. Options: 
+            - "single": single-point crossover
+            - "two_point": two-point crossover (default)
+            - "uniform": uniform crossover 
+            - "correlated": correlated crossover 
+        uniform_rate: float
+            Probability of inheriting from parent1 at each position (only used if crossover_method="uniform"). Default is 0.5.
+        switch_prob: float
+            Probability of switching to other parent at each position (only used if crossover_method="correlated"). Default is 0.2.
+        generation_gap: float
+            Proportion of population to replace each generation (0.0 to 1.0).
+            1.0 = replace all (traditional GA), 0.5 = replace half and keep best half. Default is 1.0.
         k: int
             Number of folds for cross-validation. Default is 10.
             Only used when fitness_function='r2'.
@@ -408,7 +685,7 @@ def select(X, y,
         >>> X_diab, y_diab = load_diabetes(return_X_y=True, as_frame=True)
         >>> from GA import GA
         >>> # Using R² (default)
-        >>> results = GA.select(X_diab, y_diab)
+        >>> results = GA.select(X_diab, y_diab, mutation_method='swap', mutation_rate=0.05)
         >>> print(results)
         {'selected': array([...]), 'R2': 0.45, 'R2pen': 0.42}
         >>> # Using AIC
@@ -513,9 +790,18 @@ def select(X, y,
             break
         # create new population
         new_population = []
+        
+        # Generation gap: keep best (1 - generation_gap) proportion of population
+        n_keep = int(pop_size * (1 - generation_gap))
+        if n_keep > 0:
+            # Sort by fitness (descending) and keep the best n_keep individuals
+            sorted_indices = np.argsort(fitness)[::-1]
+            for i in range(n_keep):
+                new_population.append(population[sorted_indices[i]].copy())
 
         # elitist strategy: keep the best individual (ensure it's defined)
-        if elitism:
+        # Only apply if generation_gap == 1.0 (otherwise already keeping best individuals)
+        if elitism and generation_gap == 1.0:
             if best_chromosome is not None:
                 # append a copy to avoid accidental in-place changes
                 new_population.append(best_chromosome.copy())
@@ -525,13 +811,29 @@ def select(X, y,
 
         # build new population until we reach pop_size
         while len(new_population) < pop_size:
-            # selection (use current generation's population and fitness)
-            parent1, parent2 = selection(population, fitness)
 
-            # crossover and mutation
-            child1, child2 = crossover(parent1, parent2)
+            # selection 
+            if selection_method == "tournament":
+                parent1, parent2 = tournament_selection(population, fitness, tournament_size)
+            elif selection_method == "proportional":
+                parent1, parent2 = selection_proportional(population, fitness)
+            else:  # hybrid
+                parent1, parent2 = selection(population, fitness)
+
+            # crossover
+            if crossover_method == "two_point":
+                child1, child2 = two_point_crossover(parent1, parent2)
+            elif crossover_method == "uniform":
+                child1, child2 = uniform_crossover(parent1, parent2, uniform_rate)
+            elif crossover_method == "correlated":
+                child1, child2 = correlated_crossover(parent1, parent2, switch_prob)
+            else:  # default: single-point
+                child1, child2 = crossover(parent1, parent2)
+
+            # mutation
             child1 = mutate(child1, mutation_rate)
             child2 = mutate(child2, mutation_rate)
+
 
             new_population.append(child1)
             if len(new_population) < pop_size:
