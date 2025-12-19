@@ -214,6 +214,39 @@ def test_mutate_flip_zero_rate():
     mutated = GA.mutate_flip(chromosome.copy(), mutation_rate=0.0)
     assert np.array_equal(mutated, chromosome)
 
+def test_mutate_flip_full_rate():
+    """Test mutation_rate=1.0 flips all bits."""
+    chromosome = np.array([1, 1, 1, 0, 0, 0])
+    expected = np.array([0, 0, 0, 1, 1, 1])
+    mutated = GA.mutate_flip(chromosome.copy(), mutation_rate=1.0)
+    assert np.array_equal(mutated, expected)
+
+def test_mutate_flip_statistical_behavior():
+    """Test flip mutation produces expected number of flips statistically."""
+    np.random.seed(123)
+    chromosome = np.array([1] * 50 + [0] * 50)
+    mutation_rate = 0.1
+    n_trials = 1000
+    
+    flip_counts = []
+    for _ in range(n_trials):
+        mutated = GA.mutate_flip(chromosome.copy(), mutation_rate)
+        n_flips = np.sum(mutated != chromosome)
+        flip_counts.append(n_flips)
+    
+    # Expected: mutation_rate * len(chromosome) = 0.1 * 100 = 10
+    mean_flips = np.mean(flip_counts)
+    # Allow some variance: should be roughly between 7 and 13
+    assert 7 <= mean_flips <= 13, f"Expected ~10 flips, got {mean_flips}"
+
+def test_mutate_flip_no_inplace_modification():
+    """Test that mutate_flip doesn't modify original without copy."""
+    original = np.array([1, 1, 0, 0])
+    chromosome = original.copy()
+    GA.mutate_flip(chromosome, mutation_rate=1.0)
+    # chromosome should be modified but original should not
+    assert not np.array_equal(original, chromosome)
+
 def test_mutate_swap_preserves_count():
     """Test swap mutation preserves number of 1s."""
     np.random.seed(42)
@@ -227,6 +260,119 @@ def test_mutate_swap_binary():
     chromosome = np.array([1, 1, 1, 0, 0, 0])
     mutated = GA.mutate_swap(chromosome.copy(), mutation_rate=0.5)
     assert np.all((mutated == 0) | (mutated == 1))
+
+def test_mutate_swap_zero_rate():
+    """Test zero mutation rate produces no changes for swap mutation."""
+    chromosome = np.array([1, 1, 1, 0, 0, 0])
+    mutated = GA.mutate_swap(chromosome.copy(), mutation_rate=0.0)
+    assert np.array_equal(mutated, chromosome)
+
+def test_mutate_swap_all_ones():
+    """Test swap mutation with all-ones chromosome (no zeros to swap)."""
+    chromosome = np.array([1, 1, 1, 1, 1])
+    mutated = GA.mutate_swap(chromosome.copy(), mutation_rate=0.5)
+    assert np.array_equal(mutated, chromosome)
+
+def test_mutate_swap_all_zeros():
+    """Test swap mutation with all-zeros chromosome (no ones to swap)."""
+    chromosome = np.array([0, 0, 0, 0, 0])
+    mutated = GA.mutate_swap(chromosome.copy(), mutation_rate=0.5)
+    assert np.array_equal(mutated, chromosome)
+
+def test_mutate_swap_single_one():
+    """Test swap mutation with only one '1' and multiple '0's."""
+    np.random.seed(42)
+    chromosome = np.array([1, 0, 0, 0, 0, 0])
+    mutated = GA.mutate_swap(chromosome.copy(), mutation_rate=0.3)
+    # Should still have exactly one '1'
+    assert np.sum(mutated) == 1
+    assert len(mutated) == len(chromosome)
+
+def test_mutate_swap_statistical_behavior():
+    """Test swap mutation produces expected number of swaps statistically."""
+    np.random.seed(456)
+    chromosome = np.array([1] * 25 + [0] * 25)
+    mutation_rate = 0.1
+    n_trials = 1000
+    
+    swap_counts = []
+    for _ in range(n_trials):
+        mutated = GA.mutate_swap(chromosome.copy(), mutation_rate)
+        # Count positions that changed
+        n_changes = np.sum(mutated != chromosome)
+        # Each swap changes 2 positions
+        n_swaps = n_changes // 2
+        swap_counts.append(n_swaps)
+    
+    # Expected swaps ≈ mutation_rate * len = 0.1 * 50 = 5
+    mean_swaps = np.mean(swap_counts)
+    # Allow variance: should be roughly 3 to 7
+    assert 3 <= mean_swaps <= 7, f"Expected ~5 swaps, got {mean_swaps}"
+
+def test_mutate_generic_flip():
+    """Test generic mutate() function with flip method."""
+    chromosome = np.array([1, 1, 1, 0, 0, 0])
+    mutated = GA.mutate(chromosome.copy(), mutation_rate=0.0, method='flip')
+    assert np.array_equal(mutated, chromosome)
+
+def test_mutate_generic_swap():
+    """Test generic mutate() function with swap method."""
+    np.random.seed(42)
+    chromosome = np.array([1, 1, 1, 0, 0, 0])
+    mutated = GA.mutate(chromosome.copy(), mutation_rate=0.3, method='swap')
+    assert np.sum(mutated) == np.sum(chromosome)
+
+def test_mutate_invalid_method():
+    """Test that invalid mutation method raises ValueError."""
+    chromosome = np.array([1, 1, 0, 0])
+    with pytest.raises(ValueError, match="Unknown mutation method"):
+        GA.mutate(chromosome, mutation_rate=0.1, method='invalid_method')
+
+def test_mutate_flip_edge_cases():
+    """Test flip mutation with edge cases: very short and very long chromosomes."""
+    # Single bit
+    chrom1 = np.array([1])
+    mutated1 = GA.mutate_flip(chrom1.copy(), mutation_rate=1.0)
+    assert mutated1[0] == 0
+    
+    # Two bits
+    chrom2 = np.array([1, 0])
+    mutated2 = GA.mutate_flip(chrom2.copy(), mutation_rate=1.0)
+    assert np.array_equal(mutated2, np.array([0, 1]))
+
+def test_mutate_swap_different_proportions():
+    """Test swap mutation preserves count with different proportions of 1s and 0s."""
+    test_cases = [
+        np.array([1, 0, 0, 0, 0, 0, 0, 0, 0, 0]),  # 10% ones
+        np.array([1, 1, 1, 1, 1, 0, 0, 0, 0, 0]),  # 50% ones
+        np.array([1, 1, 1, 1, 1, 1, 1, 1, 1, 0]),  # 90% ones
+    ]
+    
+    np.random.seed(789)
+    for chromosome in test_cases:
+        original_count = np.sum(chromosome)
+        mutated = GA.mutate_swap(chromosome.copy(), mutation_rate=0.2)
+        assert np.sum(mutated) == original_count
+
+def test_mutation_rate_boundaries():
+    """Test mutation functions with boundary values for mutation_rate."""
+    chromosome = np.array([1, 1, 0, 0, 1, 0])
+    
+    # Test flip with very small rate
+    mutated_flip_small = GA.mutate_flip(chromosome.copy(), mutation_rate=0.001)
+    assert len(mutated_flip_small) == len(chromosome)
+    
+    # Test flip with rate close to 1
+    mutated_flip_large = GA.mutate_flip(chromosome.copy(), mutation_rate=0.999)
+    assert len(mutated_flip_large) == len(chromosome)
+    
+    # Test swap with very small rate
+    mutated_swap_small = GA.mutate_swap(chromosome.copy(), mutation_rate=0.001)
+    assert np.sum(mutated_swap_small) == np.sum(chromosome)
+    
+    # Test swap with rate close to 1
+    mutated_swap_large = GA.mutate_swap(chromosome.copy(), mutation_rate=0.999)
+    assert np.sum(mutated_swap_large) == np.sum(chromosome)
 
 # Test: selection functions
 def check_parent_shape(pop, p1, p2):

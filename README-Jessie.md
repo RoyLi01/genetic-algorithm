@@ -1,17 +1,17 @@
 # Genetic Algorithm for Feature Selection
 
 
-- [Introduction](#introduction)
-- [Installation](#installation)
-  - [Requirements](#requirements)
-  - [Standard Installation (from
-    source)](#standard-installation-from-source)
-- [Quickstart](#quickstart)
-- [Key Features](#key-features)
-  - [Example: Parallel Computation](#example-parallel-computation)
-  - [Example: Using Different Models](#example-using-different-models)
-- [Running Tests](#running-tests)
-- [Contribution](#contribution)
+- [Genetic Algorithm for Feature Selection](#genetic-algorithm-for-feature-selection)
+  - [Introduction](#introduction)
+  - [Installation](#installation)
+    - [Requirements](#requirements)
+    - [Standard Installation (from source)](#standard-installation-from-source)
+  - [Quickstart](#quickstart)
+  - [Key Features](#key-features)
+    - [Example: Parallel Computation](#example-parallel-computation)
+    - [Example: Using Different Models](#example-using-different-models)
+  - [Running Tests](#running-tests)
+  - [Contribution](#contribution)
 
 This is the repository for stats-243/fall 2025 final project.
 
@@ -196,7 +196,7 @@ parallel = select(
     X_diab, y_diab,
     penalty=0.02, verbose=False, n_gen=60,
     elitism=True, pop_size=40, seed=42,
-    n_jobs=4
+    n_workers=4
 )
 time_parallel = time.time() - t0
 
@@ -209,9 +209,9 @@ print(f"Parallel: {time_parallel:.2f}s")
 print(f"Speedup:  {time_serial/time_parallel:.2f}x")
 ```
 
-    Serial:   22.46s
-    Parallel: 8.67s
-    Speedup:  2.59x
+    Serial:   6.07s
+    Parallel: 4.85s
+    Speedup:  1.25x
 
 ### Example: Using Different Models
 
@@ -237,7 +237,7 @@ for name, mdl in models.items():
         verbose=False,
         elitism=True,
         seed=42,
-        n_jobs=2,
+        n_workers=2,
     )
     print(f"\n{name}")
     print(f"Selected: {res['selected']}")
