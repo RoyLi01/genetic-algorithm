@@ -1,8 +1,6 @@
 import pytest
 import numpy as np
 from sklearn.linear_model import LinearRegression
-import sys
-sys.path.insert(0, '../..')
 import GA.GA as GA
 
 
@@ -310,4 +308,3 @@ def test_tournament_selection_picks_best_from_group():
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
-

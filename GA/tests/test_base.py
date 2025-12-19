@@ -13,7 +13,8 @@ def test_output():
     assert isinstance(result2, dict)
 
 def test_bad_input():
-    with pytest.raises(Error):
+    # Test with swapped X and y 
+    with pytest.raises((TypeError, ValueError)):
         GA.select(y_diab, X_diab)
 
         
