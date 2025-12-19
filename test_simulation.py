@@ -156,7 +156,7 @@ if __name__ == "__main__":
                                    n_replications=10)
     
     results_hard = test_scenario("simulation_hard.dat",
-                                 "Scenario 3: Hard (higher noise, 50 features, 500 samples)",
+                                 "Scenario 3: Hard (moderate noise, 40 features, 600 samples)",
                                  n_replications=10)
     
     # Overall summary

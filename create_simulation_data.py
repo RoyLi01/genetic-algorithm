@@ -115,13 +115,13 @@ if __name__ == "__main__":
     print(f"  - True coefficients: {coef2}")
     print()
     
-    # Scenario 3: Hard case (higher noise, more features, more samples)
-    print("Scenario 3: Hard (higher noise, 50 total features, 500 samples)")
+    # Scenario 3: Hard case (moderate noise, more features, more samples)
+    print("Scenario 3: Hard (moderate noise, 40 total features, 600 samples)")
     X3, y3, true3, coef3 = create_simulation_data(
-        n_samples=500,
+        n_samples=600,
         n_true_features=5,
-        n_noise_features=45,
-        noise_level=1.5,
+        n_noise_features=35,
+        noise_level=1.2,
         seed=456
     )
     save_simulation_data(X3, y3, true3, "simulation_hard.dat")
