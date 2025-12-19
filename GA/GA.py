@@ -599,7 +599,7 @@ def select(X, y,
            generation_gap = 1.0, 
            k = 10, # k-fold CV
            verbose = True, # print progress
-           n_jobs =1, # number of parallel jobs
+           n_workers =1, # number of parallel workers
            seed = 42,
            patience = 30, # early stopping patience
            fitness_function = 'r2' # fitness criterion: 'r2', 'aic', or 'bic'
@@ -660,8 +660,8 @@ def select(X, y,
             Only used when fitness_function='r2'.
         verbose: bool
             Whether to print progress. Default is True.
-        n_jobs: int
-            Number of parallel jobs during fitness calculation across individuals in the same generation. Default is 1.
+        n_workers: int
+            Number of parallel workers during fitness calculation across individuals in the same generation. Default is 1.
         seed: int
             Random seed for reproducibility. Default is 42.
         patience: int
@@ -701,31 +701,121 @@ def select(X, y,
         {'selected': array([...]), 'BIC': -245.3}
 
     """
-    # Check that X is 2-dimensional and y is 1-dimensional
-    if (isinstance(X, (np.ndarray, pd.DataFrame)) and 
-        isinstance(y, (np.ndarray, pd.Series))):
-        
-        # X must have shape (n_samples, n_features)
-        if np.ndim(X) != 2:
-            raise Error("X must be a 2D array or DataFrame.")
-        
-        # y must have shape (n_samples,)
-        if np.ndim(y) != 1:
-            raise Error("y must be a 1D array or Series.")
-    else:
-        raise Error("Unsupported data types for X and y.")
-    
-    # Validate fitness_function parameter
-    valid_fitness_functions = ['r2', 'aic', 'bic']
-    if fitness_function not in valid_fitness_functions:
-        raise ValueError(f"fitness_function must be one of {valid_fitness_functions}, got '{fitness_function}'")
+    # Type checks for X, y
+    if not isinstance(X, (np.ndarray, pd.DataFrame)):
+        raise TypeError(f"X must be a numpy array or pandas DataFrame, got {type(X)}")
+    if not isinstance(y, (np.ndarray, pd.Series)):
+        raise TypeError(f"y must be a numpy array or pandas Series, got {type(y)}")
 
+    # Convert to numpy arrays
+    if isinstance(X, pd.DataFrame):
+        X_arr = X.to_numpy()
+    else:
+        X_arr = np.asarray(X)
+    
+    if isinstance(y, pd.Series):
+        y_arr = y.to_numpy()
+    else:
+        y_arr = np.asarray(y)
+
+    # Dimension checks
+    if X_arr.ndim != 2:
+        raise ValueError(f"X must be 2D with shape (n_samples, n_features), got ndim={X_arr.ndim}")
+    if y_arr.ndim != 1:
+        raise ValueError(f"y must be 1D with shape (n_samples,), got ndim={y_arr.ndim}")
+
+    n_samples, n_features = X_arr.shape
+    if n_samples == 0 or n_features == 0:
+        raise ValueError(f"X must have positive shape, got {X_arr.shape}")
+
+    # Sample size consistency
+    if y_arr.shape[0] != n_samples:
+        raise ValueError(f"X and y must have same number of samples: X has {n_samples}, y has {y_arr.shape[0]}")
+
+    # Numeric + finite checks
+    if not np.issubdtype(X_arr.dtype, np.number):
+        raise TypeError("X must be numeric")
+    if not np.issubdtype(y_arr.dtype, np.number):
+        raise TypeError("y must be numeric")
+
+    if not np.all(np.isfinite(X_arr)):
+        raise ValueError("X contains NaN or inf")
+    if not np.all(np.isfinite(y_arr)):
+        raise ValueError("y contains NaN or inf")
+
+    # Parameter checks
+    if fitness_function not in {"r2", "aic", "bic"}:
+        raise ValueError("fitness_function must be one of {'r2','aic','bic'}")
+
+    if not isinstance(n_gen, int) or n_gen <= 0:
+        raise ValueError("n_gen must be a positive integer")
+
+    if pop_size is not None and (not isinstance(pop_size, int) or pop_size < 2):
+        raise ValueError("pop_size must be an int >= 2 (or None)")
+
+    if not (0.0 <= mutation_rate <= 1.0):
+        raise ValueError("mutation_rate must be in [0, 1]")
+
+    if mutation_method not in {"flip", "swap"}:
+        raise ValueError("mutation_method must be 'flip' or 'swap'")
+
+    if not isinstance(elitism, bool):
+        raise TypeError("elitism must be boolean")
+    if not isinstance(ranked, bool):
+        raise TypeError("ranked must be boolean")
+    if not isinstance(verbose, bool):
+        raise TypeError("verbose must be boolean")
+
+    if selection_method not in {"tournament", "hybrid", "proportional"}:
+        raise ValueError("selection_method must be one of {'tournament','hybrid','proportional'}")
+
+    if selection_method == "tournament":
+        if not isinstance(tournament_size, int) or tournament_size < 2:
+            raise ValueError("tournament_size must be an int >= 2")
+
+    if crossover_method not in {"single", "two_point", "uniform", "correlated"}:
+        raise ValueError("crossover_method must be one of {'single','two_point','uniform','correlated'}")
+
+    if crossover_method == "uniform" and not (0.0 <= uniform_rate <= 1.0):
+        raise ValueError("uniform_rate must be in [0, 1]")
+
+    if crossover_method == "correlated" and not (0.0 <= switch_prob <= 1.0):
+        raise ValueError("switch_prob must be in [0, 1]")
+
+    if not (0.0 < generation_gap <= 1.0):
+        raise ValueError("generation_gap must be in (0, 1]")
+
+    if fitness_function == "r2":
+        if not isinstance(k, int) or k < 2:
+            raise ValueError("k must be an int >= 2 when fitness_function='r2'")
+        if k > n_samples:
+            raise ValueError(f"k cannot exceed n_samples: k={k}, n_samples={n_samples}")
+        if penalty < 0:
+            raise ValueError("penalty must be >= 0 when fitness_function='r2'")
+
+    if not isinstance(n_workers, int) or n_workers == 0 or n_workers < -1:
+        raise ValueError("n_workers must be a positive int or -1")
+
+    if not isinstance(patience, int) or patience < 0:
+        raise ValueError("patience must be an int >= 0")
+
+    if not isinstance(seed, (int, np.integer)):
+        raise TypeError("seed must be an integer")
+
+    if not hasattr(model, "fit"):
+        raise TypeError("model must have a .fit method")
+    
+    X = X_arr
+    y = y_arr
     # initialize
-    n_features = X.shape[1]
     np.random.seed(seed)
 
     if pop_size is None:
         pop_size = n_features * 2  # default number of population, the suggested population size is between n_features and 2*n_features
+
+    # Cross-parameter check: tournament_size vs pop_size
+    if selection_method == "tournament" and tournament_size > pop_size:
+        raise ValueError(f"tournament_size ({tournament_size}) cannot exceed pop_size ({pop_size})")
 
     population = generate_init_population(pop_size=pop_size,num_features=n_features)
     best_chromosome = None 
@@ -753,10 +843,10 @@ def select(X, y,
         else:
             raise ValueError(f"Unknown fitness_function: {fitness_function}")
         # evaluate fitness for the whole population (parallel)
-        if n_jobs == 1:
+        if n_workers == 1:
             fitness_scores = [_eval(chromosome) for chromosome in population]
         else:
-            fitness_scores = Parallel(n_jobs=n_jobs)(
+            fitness_scores = Parallel(n_jobs=n_workers)(
                 delayed(_eval)(chromosome) for chromosome in population
             )
 
