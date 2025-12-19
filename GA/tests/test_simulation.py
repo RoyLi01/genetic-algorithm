@@ -69,7 +69,7 @@ def evaluate_selection(selected_features, true_features):
     }
 
 
-def test_scenario(filename, scenario_name, n_replications=10):
+def run_scenario(filename, scenario_name, n_replications=10):
     """
     Test GA on one simulation scenario with multiple replications.
     """
@@ -147,17 +147,17 @@ if __name__ == "__main__":
     start_time = time.time()
     
     # Test all scenarios
-    results_easy = test_scenario("simulation_easy.dat", 
-                                  "Scenario 1: Easy (low noise, 20 features)",
-                                  n_replications=10)
+    results_easy = run_scenario("simulation_easy.dat", 
+                                "Scenario 1: Easy (low noise, 20 features)",
+                                n_replications=10)
     
-    results_medium = test_scenario("simulation_medium.dat",
-                                   "Scenario 2: Medium (medium noise, 30 features, 400 samples)", 
-                                   n_replications=10)
-    
-    results_hard = test_scenario("simulation_hard.dat",
-                                 "Scenario 3: Hard (moderate noise, 40 features, 600 samples)",
+    results_medium = run_scenario("simulation_medium.dat",
+                                 "Scenario 2: Medium (medium noise, 30 features, 400 samples)", 
                                  n_replications=10)
+    
+    results_hard = run_scenario("simulation_hard.dat",
+                               "Scenario 3: Hard (moderate noise, 40 features, 600 samples)",
+                               n_replications=10)
     
     # Overall summary
     elapsed = time.time() - start_time

@@ -177,6 +177,8 @@ selection:
   estimator
 - **Flexible Fitness Functions**: Cross-validated $R^2$, AIC, or BIC
 
+For detailed and comprehensive comparison results of various features and strategies across multiple datasets, see the `ga-dev-log.ipynb` notebook.
+
 ### Selection Strategies
 
 The package supports 3 selection strategies: tournament selection,
@@ -490,6 +492,8 @@ for fitness_fn in fitness_functions:
       Selected features: 6/27
       CV R²: 0.6658
       BIC: 4447.13
+
+
 
 ### Example: Parallel Computation
 
