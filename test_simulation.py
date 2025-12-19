@@ -148,15 +148,15 @@ if __name__ == "__main__":
     
     # Test all scenarios
     results_easy = test_scenario("simulation_easy.dat", 
-                                  "Scenario 1: Easy (low noise, 25 features)",
+                                  "Scenario 1: Easy (low noise, 20 features)",
                                   n_replications=10)
     
     results_medium = test_scenario("simulation_medium.dat",
-                                   "Scenario 2: Medium (medium noise, 50 features)", 
+                                   "Scenario 2: Medium (medium noise, 30 features, 400 samples)", 
                                    n_replications=10)
     
     results_hard = test_scenario("simulation_hard.dat",
-                                 "Scenario 3: Hard (high noise, 100 features)",
+                                 "Scenario 3: Hard (higher noise, 50 features, 500 samples)",
                                  n_replications=10)
     
     # Overall summary

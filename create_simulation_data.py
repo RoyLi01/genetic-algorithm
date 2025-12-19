@@ -90,11 +90,11 @@ if __name__ == "__main__":
     print("Creating simulation datasets...\n")
     
     # Scenario 1: Easy case (low noise, few features)
-    print("Scenario 1: Easy (low noise, 25 total features)")
+    print("Scenario 1: Easy (low noise, 20 total features)")
     X1, y1, true1, coef1 = create_simulation_data(
         n_samples=300,
         n_true_features=5,
-        n_noise_features=20,
+        n_noise_features=15,
         noise_level=0.5,
         seed=42
     )
@@ -102,26 +102,26 @@ if __name__ == "__main__":
     print(f"  - True coefficients: {coef1}")
     print()
     
-    # Scenario 2: Medium case (medium noise, more features)
-    print("Scenario 2: Medium (medium noise, 50 total features)")
+    # Scenario 2: Medium case (medium noise, moderate features, more samples)
+    print("Scenario 2: Medium (medium noise, 30 total features, 400 samples)")
     X2, y2, true2, coef2 = create_simulation_data(
-        n_samples=300,
+        n_samples=400,
         n_true_features=5,
-        n_noise_features=45,
-        noise_level=1.5,
+        n_noise_features=25,
+        noise_level=1.0,
         seed=123
     )
     save_simulation_data(X2, y2, true2, "simulation_medium.dat")
     print(f"  - True coefficients: {coef2}")
     print()
     
-    # Scenario 3: Hard case (high noise, many features)
-    print("Scenario 3: Hard (high noise, 100 total features)")
+    # Scenario 3: Hard case (higher noise, more features, more samples)
+    print("Scenario 3: Hard (higher noise, 50 total features, 500 samples)")
     X3, y3, true3, coef3 = create_simulation_data(
-        n_samples=300,
+        n_samples=500,
         n_true_features=5,
-        n_noise_features=95,
-        noise_level=2.5,
+        n_noise_features=45,
+        noise_level=1.5,
         seed=456
     )
     save_simulation_data(X3, y3, true3, "simulation_hard.dat")

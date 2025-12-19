@@ -1,2 +1,0 @@
-True features (0-indexed): [0, 1, 2, 3, 4]
-Feature names: X0, X1, X2, X3, X4
