@@ -1,0 +1,47 @@
+Grade: 91
+
+Install and tests:
+
+Fine
+
+Results on test datasets (see 'results.txt' file):
+
+diabetes: good
+real dataset 1: good
+real dataset 2: fails due to bug
+null dataset: same bug
+sparse dataset: selects 13 predictors when 2 are real; better than most other groups
+
+Slow! Despite early stopping...
+
+README:
+
+Clear initial presentation of the package and then some extended exploration of sensitity of GA to operator choices.
+
+I would have liked to see some interpretation of the linear vs. ridge regression result.
+
+I also would have liked to see the results of your simulation study in the README rather than having to run and interpret the results myself.
+
+In-depth explorations:
+
+Good exploration of sensitivity to different GA operator choices (and to fitness function choice). I wonder if there would be more sensitivity on larger datasets.
+
+Basic exploration of parallelization.
+
+Provides ability to use any scikit-learn model. Basic comparison of linear and ridge regression.
+
+Your simulations have too high a signal to noise ratio, which makes the selection problem easy. E.g., in the medium scenario, the R2 is 0.96, and in the hard it is .94! I'm not sure why you label them as "medium" and "hard". You should have seen that GA always got the right answer in the simulations and that suggests the problem may be too easy/unrealistic.
+
+Code (on quick read):
+
+Clear. Implements a variety of GA operators. 
+
+Early stopping is a nice feature.
+
+`_eval` should be created outside of the evolution loop.
+
+Tests:
+
+Extensive tests of invalid input and extensive unit tests. Good. I would have also liked to see some integration tests of the `select` function itself.
+
+
